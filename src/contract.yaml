@@ -1,0 +1,14 @@
+# Контракт ролей: единственный источник статусов, номеров замечаний и категорий.
+# Линтер test/contract.test.mjs сверяет с ним промпты ролей и скилл бригадира.
+roles:
+  planner:
+    statuses: [готово, заблокировано]
+  spec-reviewer:
+    statuses: [готово, заблокировано]
+    findings: S
+  implementer:
+    statuses: [готово, заблокировано]
+  reviewer:
+    statuses: [готово, заблокировано]
+    findings: R
+    categories: [артефакт <id>, реализация]
