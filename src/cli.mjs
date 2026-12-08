@@ -122,6 +122,9 @@ function schemaErrors(doc) {
   const str = (v) => typeof v === 'string' && v.length > 0;
   if (!str(doc.name)) errors.push('нет name');
   if (!Number.isInteger(doc.version) || doc.version < 1) errors.push('version — целое число больше нуля');
+  if (doc.description !== undefined && typeof doc.description !== 'string') errors.push('description — строка');
+  if (doc.artifacts.length > 1000) errors.push('артефактов больше 1000');
+  const relPath = (v) => str(v) && !/^([\\/]|[A-Za-z]:)/.test(v) && !v.split(/[\\/]+/).includes('..') && !v.includes('\0');
   const ids = new Set();
   for (const [i, a] of doc.artifacts.entries()) {
     const where = `артефакт ${a?.id ?? `№${i + 1}`}`;
@@ -129,8 +132,12 @@ function schemaErrors(doc) {
     if (!str(a.id)) errors.push(`${where}: нет id`);
     else if (ids.has(a.id)) errors.push(`${where}: id повторяется`);
     else ids.add(a.id);
-    for (const key of ['generates', 'template']) if (!str(a[key])) errors.push(`${where}: нет ${key}`);
+    for (const key of ['generates', 'template']) {
+      if (!str(a[key])) errors.push(`${where}: нет ${key}`);
+      else if (!relPath(a[key])) errors.push(`${where}: ${key} — относительный путь без «..»`);
+    }
     if (typeof a.description !== 'string') errors.push(`${where}: нет description`);
+    if (a.instruction !== undefined && typeof a.instruction !== 'string') errors.push(`${where}: instruction — строка`);
     if (a.requires !== undefined && !(Array.isArray(a.requires) && a.requires.every(str))) errors.push(`${where}: requires — список id`);
   }
   if (errors.length) return errors;
@@ -169,6 +176,12 @@ function schemaFiles(cwd, name) {
   for (const o of own.artifacts) if (!artifacts.some((a) => a?.id === o.id)) artifacts.push(o);
   const merged = { ...doc, artifacts, apply: own.apply };
   const errors = schemaErrors(merged);
+  if (!errors.length) {
+    for (const a of artifacts) {
+      if (own.artifacts.includes(a) || existsSync(join(cwd, `openspec/schemas/${name}/templates`, a.template))) continue;
+      errors.push(`артефакт ${a.id}: нет шаблона templates/${a.template}`);
+    }
+  }
   if (errors.length) throw new UsageError(`схема «${name}» после встраивания артефактов specbrigade некорректна (${rel}):\n  ${errors.join('\n  ')}`);
   files.set(rel, stringify(merged));
   for (const t of templates) files.set(`openspec/schemas/${name}/templates/${t}`, srcText(`schema/templates/${t}`));

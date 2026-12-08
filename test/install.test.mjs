@@ -191,6 +191,7 @@ describe('схема OpenSpec', () => {
       '  tracks: proposal.md',
       '',
     ].join('\n'));
+    write(p, 'openspec/schemas/custom/templates/extra.md', 'шаблон\n');
     install(p, '--schema', 'custom');
     const own = srcYaml('schema/schema.yaml');
     const got = readYaml(p, 'openspec/schemas/custom/schema.yaml');
@@ -224,6 +225,10 @@ describe('схема OpenSpec', () => {
   const invalid = {
     'артефакт без generates, description и template': ['artifacts:\n  - id: extra\n', /extra: нет generates/],
     'ссылка на несуществующий артефакт': ['artifacts:\n  - {id: extra, generates: x.md, description: x, template: x.md, requires: [ghost]}\n', /ghost/],
+    'instruction артефакта не строка': ['artifacts:\n  - {id: extra, generates: x.md, description: x, template: x.md, instruction: 123}\n', /extra: instruction — строка/],
+    'description схемы не строка': ['description: 123\nartifacts:\n  - {id: extra, generates: x.md, description: x, template: x.md}\n', /description — строка/],
+    'путь шаблона вне каталога': ['artifacts:\n  - {id: extra, generates: x.md, description: x, template: ../x.md}\n', /extra: template — относительный путь/],
+    'нет файла шаблона': ['artifacts:\n  - {id: extra, generates: x.md, description: x, template: x.md}\n', /extra: нет шаблона templates\/x\.md/],
     'цикл в requires': ['artifacts:\n  - {id: a, generates: a.md, description: a, template: a.md, requires: [b]}\n  - {id: b, generates: b.md, description: b, template: b.md, requires: [a]}\n', /цикл/],
   };
   for (const [name, [artifacts, message]] of Object.entries(invalid)) {
