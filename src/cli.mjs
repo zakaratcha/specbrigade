@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // specbrigade install — раскладывает бригаду в проект. Устройство: docs/layout.md.
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync,
   rmSync, symlinkSync, writeFileSync, unlinkSync, rmdirSync,
 } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
 
@@ -121,7 +121,7 @@ function schemaErrors(doc) {
   const errors = [];
   const str = (v) => typeof v === 'string' && v.length > 0;
   if (!str(doc.name)) errors.push('нет name');
-  if (!Number.isInteger(doc.version) || doc.version < 1) errors.push('version — целое число больше нуля');
+  if (!Number.isSafeInteger(doc.version) || doc.version < 1) errors.push('version — целое число больше нуля');
   if (doc.description !== undefined && typeof doc.description !== 'string') errors.push('description — строка');
   if (doc.artifacts.length > 1000) errors.push('артефактов больше 1000');
   const relPath = (v) => str(v) && !/^([\\/]|[A-Za-z]:)/.test(v) && !v.split(/[\\/]+/).includes('..') && !v.includes('\0');
@@ -177,9 +177,13 @@ function schemaFiles(cwd, name) {
   const merged = { ...doc, artifacts, apply: own.apply };
   const errors = schemaErrors(merged);
   if (!errors.length) {
+    const dir = join(cwd, `openspec/schemas/${name}/templates`);
+    const outside = (base, path) => { const rel = relative(base, path); return isAbsolute(rel) || rel.split(sep)[0] === '..'; };
     for (const a of artifacts) {
-      if (own.artifacts.includes(a) || existsSync(join(cwd, `openspec/schemas/${name}/templates`, a.template))) continue;
-      errors.push(`артефакт ${a.id}: нет шаблона templates/${a.template}`);
+      if (own.artifacts.includes(a) || templates.includes(a.template)) continue;
+      const file = join(dir, a.template);
+      if (!existsSync(file)) errors.push(`артефакт ${a.id}: нет шаблона templates/${a.template}`);
+      else if (outside(realpathSync(dir), realpathSync(file))) errors.push(`артефакт ${a.id}: шаблон templates/${a.template} ведёт за пределы templates/`);
     }
   }
   if (errors.length) throw new UsageError(`схема «${name}» после встраивания артефактов specbrigade некорректна (${rel}):\n  ${errors.join('\n  ')}`);

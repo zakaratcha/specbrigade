@@ -1,7 +1,7 @@
 // Тесты установщика. Устройство установки — docs/layout.md.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, renameSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readdirSync, renameSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   APPS, ROLES, SKILLS, SRC, LOCAL_FILE,
@@ -229,12 +229,13 @@ describe('схема OpenSpec', () => {
     'description схемы не строка': ['description: 123\nartifacts:\n  - {id: extra, generates: x.md, description: x, template: x.md}\n', /description — строка/],
     'путь шаблона вне каталога': ['artifacts:\n  - {id: extra, generates: x.md, description: x, template: ../x.md}\n', /extra: template — относительный путь/],
     'нет файла шаблона': ['artifacts:\n  - {id: extra, generates: x.md, description: x, template: x.md}\n', /extra: нет шаблона templates\/x\.md/],
+    'version больше Number.MAX_SAFE_INTEGER': ['artifacts:\n  - {id: extra, generates: x.md, description: x, template: x.md}\n', /version/, 'version: 9007199254740992\n'],
     'цикл в requires': ['artifacts:\n  - {id: a, generates: a.md, description: a, template: a.md, requires: [b]}\n  - {id: b, generates: b.md, description: b, template: b.md, requires: [a]}\n', /цикл/],
   };
-  for (const [name, [artifacts, message]] of Object.entries(invalid)) {
+  for (const [name, [artifacts, message, version = 'version: 1\n']] of Object.entries(invalid)) {
     test(`--schema: ${name} — ошибка, ничего не записано`, () => {
       const p = project();
-      const text = `name: custom\nversion: 1\n${artifacts}`;
+      const text = `name: custom\n${version}${artifacts}`;
       write(p, 'openspec/schemas/custom/schema.yaml', text);
       const r = run(p, 'install', '--schema', 'custom');
       assert.notEqual(r.code, 0);
@@ -243,6 +244,28 @@ describe('схема OpenSpec', () => {
       assert.ok(!exists(p, '.agents'));
     });
   }
+
+  test('--schema: шаблон чужого артефакта может быть из пакета', () => {
+    const p = project();
+    write(p, 'openspec/schemas/custom/schema.yaml', 'name: custom\nversion: 1\nartifacts:\n  - {id: extra, generates: x.md, description: x, template: design.md}\n');
+    install(p, '--schema', 'custom');
+    assert.equal(readYaml(p, 'openspec/schemas/custom/schema.yaml').artifacts.find((a) => a.id === 'extra').template, 'design.md');
+    assert.ok(exists(p, 'openspec/schemas/custom/templates/design.md'));
+  });
+
+  test('--schema: шаблон-симлинк за пределы templates/ — ошибка, ничего не записано', () => {
+    const p = project();
+    const text = 'name: custom\nversion: 1\nartifacts:\n  - {id: extra, generates: x.md, description: x, template: x.md}\n';
+    write(p, 'openspec/schemas/custom/schema.yaml', text);
+    write(p, 'outside.md', 'чужое\n');
+    mkdirSync(join(p, 'openspec/schemas/custom/templates'));
+    symlinkSync('../../../../outside.md', join(p, 'openspec/schemas/custom/templates/x.md'));
+    const r = run(p, 'install', '--schema', 'custom');
+    assert.notEqual(r.code, 0);
+    assert.match(r.err, /extra: шаблон templates\/x\.md ведёт за пределы templates\//);
+    assert.equal(read(p, 'openspec/schemas/custom/schema.yaml'), text);
+    assert.ok(!exists(p, '.agents'));
+  });
 
   test('--schema с артефактом без id — ошибка', () => {
     const p = project();
