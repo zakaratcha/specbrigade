@@ -245,13 +245,15 @@ describe('схема OpenSpec', () => {
     });
   }
 
-  test('--schema: шаблон чужого артефакта может быть из пакета', () => {
-    const p = project();
-    write(p, 'openspec/schemas/custom/schema.yaml', 'name: custom\nversion: 1\nartifacts:\n  - {id: extra, generates: x.md, description: x, template: design.md}\n');
-    install(p, '--schema', 'custom');
-    assert.equal(readYaml(p, 'openspec/schemas/custom/schema.yaml').artifacts.find((a) => a.id === 'extra').template, 'design.md');
-    assert.ok(exists(p, 'openspec/schemas/custom/templates/design.md'));
-  });
+  for (const template of ['design.md', './design.md']) {
+    test(`--schema: шаблон чужого артефакта может быть из пакета (${template})`, () => {
+      const p = project();
+      write(p, 'openspec/schemas/custom/schema.yaml', `name: custom\nversion: 1\nartifacts:\n  - {id: extra, generates: x.md, description: x, template: ${template}}\n`);
+      install(p, '--schema', 'custom');
+      assert.equal(readYaml(p, 'openspec/schemas/custom/schema.yaml').artifacts.find((a) => a.id === 'extra').template, template);
+      assert.ok(exists(p, 'openspec/schemas/custom/templates/design.md'));
+    });
+  }
 
   test('--schema: шаблон-симлинк за пределы templates/ — ошибка, ничего не записано', () => {
     const p = project();

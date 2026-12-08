@@ -179,8 +179,10 @@ function schemaFiles(cwd, name) {
   if (!errors.length) {
     const dir = join(cwd, `openspec/schemas/${name}/templates`);
     const outside = (base, path) => { const rel = relative(base, path); return isAbsolute(rel) || rel.split(sep)[0] === '..'; };
+    const norm = (path) => path.split(/[\\/]+/).filter((part) => part && part !== '.').join('/');
+    const packaged = new Set(templates.map(norm));
     for (const a of artifacts) {
-      if (own.artifacts.includes(a) || templates.includes(a.template)) continue;
+      if (own.artifacts.includes(a) || packaged.has(norm(a.template))) continue;
       const file = join(dir, a.template);
       if (!existsSync(file)) errors.push(`артефакт ${a.id}: нет шаблона templates/${a.template}`);
       else if (outside(realpathSync(dir), realpathSync(file))) errors.push(`артефакт ${a.id}: шаблон templates/${a.template} ведёт за пределы templates/`);
