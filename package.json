@@ -1,6 +1,6 @@
 {
   "name": "specbrigade",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Бригада агентов, работающая по OpenSpec через Omnigent",
   "license": "MIT",
   "type": "module",
