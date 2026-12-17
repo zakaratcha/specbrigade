@@ -10,7 +10,7 @@ export const SRC = join(ROOT, 'src');
 export const CLI = join(SRC, 'cli.mjs');
 
 export const ROLES = ['planner', 'spec-reviewer', 'implementer', 'reviewer'];
-export const SKILLS = ['brigadier', 'archiver'];
+export const SKILLS = ['brigadier', 'archiver', 'foreman'];
 export const APPS = ['claude', 'codex', 'cursor', 'opencode'];
 
 /** Пустой временный каталог проекта. */

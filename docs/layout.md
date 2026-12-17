@@ -8,6 +8,7 @@
 |---|---|---|
 | бригадир (`brigadier`) | оркестратор цикла, скилл | `/brigadier` в сессии Omnigent |
 | архиватор (`archiver`) | архивация после слияния, скилл | `/archiver` из любого CLI |
+| прораб (`foreman`) | план из многих изменений, на каждое — свой бригадир, скилл | `/foreman` из любого CLI |
 | планировщик (`planner`) | роль, сессия Omnigent | только бригадиром |
 | ревьюер спеки (`spec-reviewer`) | роль, сессия Omnigent | только бригадиром |
 | реализатор (`implementer`) | роль, сессия Omnigent | только бригадиром |
@@ -23,6 +24,7 @@ src/
   roles/<роль>.md         промпты ролей
   skills/brigadier/       скилл бригадира
   skills/archiver/        скилл архиватора
+  skills/foreman/         скилл прораба: шаблоны и скрипт связи с Omnigent
   schema/                 схема OpenSpec: schema.yaml и templates/
   openspec-config.yaml    шаблон openspec/config.yaml
 ```
@@ -35,12 +37,14 @@ src/
     roles/<роль>.md                       копия из пакета
     omnigent/<роль>/config.yaml           конфиги по умолчанию, коммитятся
     omnigent.local/<роль>/config.yaml     только для переопределённых ролей, в .gitignore
-  skills/brigadier/, skills/archiver/     копии из пакета
+  skills/brigadier/, archiver/, foreman/  копии из пакета
   specbrigade.local.yaml                  локальные переопределения; пишет только пользователь
 .<приложение>/skills/brigadier -> ../../.agents/skills/brigadier  симлинки
 openspec/schemas/specbrigade/                                     своя схема
 openspec/config.yaml                                              только если его нет
 ```
+
+Файлы прораба `.agents/foreman.md` и `.agents/plans/` установка не создаёт и не трогает: их ведёт сам прораб.
 
 Приложения для симлинков: `claude`, `codex`, `cursor`, `opencode`. По умолчанию ставятся все четыре. `--apps claude,cursor` сужает список, `--no-link` отключает симлинки.
 
@@ -56,7 +60,7 @@ specbrigade --help
 - Перезаписывает только свои файлы. Посторонние файлы в своих папках не трогает. Свой файл, подменённый симлинком, заменяет файлом, не трогая цель симлинка.
 - Печатает относительные пути созданных и изменённых файлов и симлинков и удалённых локальных конфигов. Если ничего не изменилось, так и пишет.
 - При каждом запуске заново собирает `omnigent.local/` из `specbrigade.local.yaml`. Если у роли переопределения убраны, её локальный конфиг удаляется. Чужие папки и файлы в `omnigent.local/` остаются.
-- Добавляет в `.gitignore` строки `.agents/specbrigade.local.yaml` и `.agents/specbrigade/omnigent.local/`, если их там ещё нет.
+- Добавляет в `.gitignore` строки `.agents/specbrigade.local.yaml`, `.agents/specbrigade/omnigent.local/` и `.agents/plans/`, если их там ещё нет.
 - С `--schema` проверяет итоговую схему так же, как `openspec schema validate`: обязательные поля и их типы, пути, ссылки `requires`, циклы, наличие шаблонов. При ошибке ничего не пишет.
 - Сначала проверяет локальный файл (роли, поля, харнес, режим прав, уровень рассуждений по списку харнеса), потом пишет. Если в нём ошибка, ничего не меняется, команда завершается с кодом ≠ 0 и сообщением.
 

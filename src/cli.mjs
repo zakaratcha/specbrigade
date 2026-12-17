@@ -10,7 +10,7 @@ import { parse, stringify } from 'yaml';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 const APPS = ['claude', 'codex', 'cursor', 'opencode'];
-const SKILLS = ['brigadier', 'archiver'];
+const SKILLS = ['brigadier', 'archiver', 'foreman'];
 const HARNESS = { claude: 'claude-native', codex: 'codex-native', cursor: 'cursor-native' };
 const PERMISSIONS = ['no-prompts', 'ask'];
 // Уровни рассуждений, которые Omnigent 0.23 принимает у харнеса (omnigent/util/reasoning_effort.py).
@@ -21,7 +21,7 @@ const REASONING = {
 const ROLE_KEYS = ['harness', 'model', 'reasoning', 'permissions'];
 const LOCAL_FILE = '.agents/specbrigade.local.yaml';
 const LOCAL_DIR = '.agents/specbrigade/omnigent.local';
-const GITIGNORE = [LOCAL_FILE, `${LOCAL_DIR}/`];
+const GITIGNORE = [LOCAL_FILE, `${LOCAL_DIR}/`, '.agents/plans/'];
 
 class UsageError extends Error {}
 

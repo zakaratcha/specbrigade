@@ -326,7 +326,7 @@ describe('отчёт об изменённых путях', () => {
 });
 
 describe('локальные переопределения', () => {
-  test('.gitignore получает обе строки один раз', () => {
+  test('.gitignore получает свои строки один раз', () => {
     const p = project();
     write(p, '.gitignore', 'node_modules/\n');
     install(p);
@@ -335,6 +335,7 @@ describe('локальные переопределения', () => {
     assert.ok(lines.includes('node_modules/'));
     assert.equal(lines.filter((l) => l === LOCAL_FILE).length, 1);
     assert.equal(lines.filter((l) => l === '.agents/specbrigade/omnigent.local/').length, 1);
+    assert.equal(lines.filter((l) => l === '.agents/plans/').length, 1);
   });
 
   test('.gitignore создаётся, если его нет', () => {
