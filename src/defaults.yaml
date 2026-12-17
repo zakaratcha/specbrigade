@@ -7,7 +7,7 @@ roles:
     permissions: no-prompts
   spec-reviewer:
     harness: codex
-    model: gpt-6.2-sol
+    model: gpt-6.3-astra
     reasoning: high
     permissions: no-prompts
   implementer:
@@ -16,6 +16,6 @@ roles:
     permissions: no-prompts
   reviewer:
     harness: codex
-    model: gpt-6.2-sol
+    model: gpt-6.3-astra
     reasoning: high
     permissions: no-prompts

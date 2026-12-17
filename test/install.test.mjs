@@ -429,7 +429,7 @@ describe('проверка локального файла до записи', (
     for (const harness of ['claude', 'codex', 'cursor']) {
       for (const permissions of ['no-prompts', 'ask']) {
         const p = project();
-        const model = { claude: 'claude-opus-5-5', codex: 'gpt-6.2-sol', cursor: 'grok-4.7' }[harness];
+        const model = { claude: 'claude-opus-5-5', codex: 'gpt-6.3-astra', cursor: 'grok-4.7' }[harness];
         write(p, LOCAL_FILE, `roles:\n  reviewer:\n    harness: ${harness}\n    model: ${model}\n    permissions: ${permissions}\n${harness === 'cursor' ? '' : '    reasoning: high\n'}`);
         install(p);
         assert.deepEqual(readYaml(p, localConfig('reviewer')).executor, expectedExecutor({
@@ -445,9 +445,9 @@ describe('значения по умолчанию', () => {
     const d = srcYaml('defaults.yaml').roles;
     assert.deepEqual(Object.keys(d).sort(), [...ROLES].sort());
     assert.deepEqual(d.planner, { harness: 'claude', model: 'claude-opus-5-5', reasoning: 'high', permissions: 'no-prompts' });
-    assert.deepEqual(d['spec-reviewer'], { harness: 'codex', model: 'gpt-6.2-sol', reasoning: 'high', permissions: 'no-prompts' });
+    assert.deepEqual(d['spec-reviewer'], { harness: 'codex', model: 'gpt-6.3-astra', reasoning: 'high', permissions: 'no-prompts' });
     assert.deepEqual(d.implementer, { harness: 'cursor', model: 'grok-4.7[context=500k,reasoning_effort=xhigh,fast=false]', permissions: 'no-prompts' });
-    assert.deepEqual(d.reviewer, { harness: 'codex', model: 'gpt-6.2-sol', reasoning: 'high', permissions: 'no-prompts' });
+    assert.deepEqual(d.reviewer, { harness: 'codex', model: 'gpt-6.3-astra', reasoning: 'high', permissions: 'no-prompts' });
   });
 
   test('конфиги по умолчанию собраны из defaults.yaml', () => {

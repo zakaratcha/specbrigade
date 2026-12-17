@@ -106,9 +106,9 @@ openspec/config.yaml                         только если его ещё
 | Роль | Агент | Модель | Рассуждения |
 |---|---|---|---|
 | планировщик | Claude Code | `claude-opus-5-5` | high |
-| ревьюер спеки | Codex | `gpt-6.2-sol` | high |
+| ревьюер спеки | Codex | `gpt-6.3-astra` | high |
 | реализатор | Cursor | `grok-4.7[context=500k,reasoning_effort=xhigh,fast=false]` | в имени модели |
-| ревьюер | Codex | `gpt-6.2-sol` | high |
+| ревьюер | Codex | `gpt-6.3-astra` | high |
 
 Все роли работают без запросов разрешений, иначе цикл встаёт на каждом вызове.
 
