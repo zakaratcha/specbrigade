@@ -13,6 +13,10 @@ const QUIET_POLLS = 4;
 // Omnigent сам ждёт терминал роли 30 секунд и только потом сообщает о сбое.
 const START_POLLS = 16;
 const START_TRIES = 3;
+// Встроенная проверка среды сама отклоняет вызов без ответа примерно через две минуты, и роль идёт дальше.
+// Человек нужен, только если запрос провисел дольше.
+const REQUEST_GRACE_MS = Number(process.env.FOREMAN_REQUEST_GRACE_MS ?? 180000);
+const REQUEST_CHARS = 4000;
 const BUSY = new Set(['running', 'waiting', 'launching', 'starting', 'queued']);
 // claude на секунды пропадает из PATH, когда обновляет сам себя.
 const RETRYABLE = new Set(['harness_not_configured', 'runner_unavailable']);
@@ -30,10 +34,12 @@ const HELP = `использование: node omnigent.mjs <команда>
       запустить нового бригадира с задачей из файла; печатает ID сессии
   send <id> <текст> | send <id> --file <файл>
       ответить бригадиру
-  wait <id> [--minutes <n>]
-      дождаться, пока бригадир и роли закончат, и напечатать последний ответ (по умолчанию 8 минут)
+  wait <id> [--minutes <n>] [--past-request]
+      дождаться, пока бригадир и роли закончат, и напечатать последний ответ (по умолчанию 8 минут).
+      Запрос к человеку прерывает ожидание, только если висит дольше 3 минут: до этого он может закрыться сам.
+      --past-request — о запросе, который висит сейчас, человек уже знает: ждать, пока его закроют, и дальше
   status <id>
-      состояние бригадира и ролей и последний ответ, без ожидания
+      состояние бригадира и ролей и последний ответ, без ожидания; запрос к человеку виден сразу, без выдержки
   stop <id>
       остановить сессии бригадира и его ролей
 
@@ -131,12 +137,27 @@ async function start(file, opts) {
   await post(created.id, `Прочитай \`.agents/skills/brigadier/SKILL.md\` и работай по нему.\n\n${brief}`);
 }
 
+/** Что просят разрешить: инструмент и команда целиком. Опасная часть бывает в конце длинной команды. */
+function permissionText(e) {
+  const preview = String(e.params?.content_preview ?? '');
+  const call = /^([\w.-]+)\((\{.*\})\)$/s.exec(preview);
+  let text = preview || e.params?.message || JSON.stringify(e);
+  if (call) {
+    try {
+      const input = JSON.parse(call[2]);
+      text = `${call[1]}: ${typeof input.command === 'string' ? input.command : JSON.stringify(input)}`;
+    } catch { /* превью обрезано сервером: печатаем как есть */ }
+  }
+  return text.length > REQUEST_CHARS ? `${text.slice(0, REQUEST_CHARS)}… (обрезано)` : text;
+}
+
 /** Запрос, на который может ответить только человек: разрешение или виджет с вопросом. */
 async function humanRequest(s) {
-  if (s.pending_elicitations?.length) return `запрос разрешения: ${JSON.stringify(s.pending_elicitations[0]).slice(0, 600)}`;
+  const [pending] = s.pending_elicitations ?? [];
+  if (pending) return { key: pending.elicitation_id ?? JSON.stringify(pending), text: `запрос разрешения: ${permissionText(pending)}` };
   const [last] = await items(s.id, 1);
   const asking = last?.type === 'function_call' && last.name === 'AskUserQuestion' && Date.now() / 1000 - last.created_at > 60;
-  return asking ? `вопрос виджетом: ${String(last.arguments).slice(0, 600)}` : null;
+  return asking ? { key: last.id, text: `вопрос виджетом: ${String(last.arguments).slice(0, REQUEST_CHARS)}` } : null;
 }
 
 async function look(id) {
@@ -144,17 +165,19 @@ async function look(id) {
   const all = [{ ...(await session(id)), id, title: 'бригадир' }];
   for (const c of await children(id)) all.push({ ...(await session(c.id)), id: c.id, title: c.title });
   let human = null;
-  for (const s of all) {
+  // С конца: запрос роли виден и у бригадира, а отвечать на него нужно в сессии роли.
+  for (const s of all.toReversed()) {
     const request = await humanRequest(s);
-    if (request) { human = { session: s, request }; break; }
+    if (request) { human = { session: s, ...request }; break; }
   }
   return { all, human, busy: all.some((s) => BUSY.has(s.status)) };
 }
 
-async function report(id, state, seen) {
+async function report(id, state, seen, closed = []) {
   console.log(`СОСТОЯНИЕ: ${state}`);
   for (const s of seen.all) console.log(`- ${s.title ?? s.id}: ${s.status} — ${link(s.id)}`);
-  if (seen.human) console.log(`\nЖдёт человека: ${link(seen.human.session.id)}\n${seen.human.request}`);
+  if (seen.human) console.log(`\nЗапрос к человеку: ${link(seen.human.session.id)}\n${seen.human.text}`);
+  for (const text of closed) console.log(`\nЗапрос закрыт, пока шло ожидание:\n${text}`);
   const recent = await items(id);
   const reply = recent.find((it) => it.type === 'message' && it.role === 'assistant');
   const error = recent.find((it) => it.type === 'error');
@@ -168,11 +191,17 @@ const stateOf = (seen) => {
   return seen.all.some((s) => s.status === 'failed') ? 'сбой' : 'ответ готов';
 };
 
-async function wait(id, minutes) {
+async function wait(id, minutes, pastRequest) {
   const end = Date.now() + minutes * 60000;
   let quiet = 0;
   let offline = 0;
   let seen;
+  // Запрос, о котором человек уже знает (--past-request): на нём ожидание не прерывается.
+  let known;
+  // Запрос, который висит сейчас, и когда он замечен.
+  let open = null;
+  const closed = [];
+  const overdue = () => open && (open.key === known ? Date.now() >= end : Date.now() - open.since >= REQUEST_GRACE_MS);
   for (;;) {
     try {
       seen = await look(id);
@@ -184,13 +213,17 @@ async function wait(id, minutes) {
       await sleep(POLL_MS);
       continue;
     }
-    if (seen.human) break;
-    quiet = seen.busy ? 0 : quiet + 1;
+    const key = seen.human?.key ?? null;
+    if (known === undefined) known = pastRequest ? key : null;
+    if (open && open.key !== key) { closed.push(open.text); open = null; }
+    if (key && !open) open = { key, text: seen.human.text, since: Date.now() };
+    if (overdue()) break;
+    quiet = seen.busy || open ? 0 : quiet + 1;
     if (quiet >= QUIET_POLLS || Date.now() >= end) break;
     await sleep(POLL_MS);
   }
-  const settled = seen.human || quiet >= QUIET_POLLS;
-  await report(id, settled ? stateOf(seen) : 'ещё работает', seen);
+  const settled = overdue() || quiet >= QUIET_POLLS;
+  await report(id, settled ? stateOf(seen) : 'ещё работает', seen, closed);
 }
 
 async function stop(id) {
@@ -205,7 +238,7 @@ async function main() {
     allowPositionals: true,
     options: {
       title: { type: 'string' }, harness: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' },
-      file: { type: 'string' }, minutes: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+      file: { type: 'string' }, minutes: { type: 'string' }, 'past-request': { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     },
   });
   const [command, target, ...rest] = positionals;
@@ -224,7 +257,7 @@ async function main() {
   if (command === 'wait') {
     const minutes = Number(values.minutes ?? 8);
     if (!(minutes > 0)) throw new Failure('--minutes: число больше нуля');
-    return wait(target, minutes);
+    return wait(target, minutes, values['past-request']);
   }
   if (command === 'status') {
     const seen = await look(target);

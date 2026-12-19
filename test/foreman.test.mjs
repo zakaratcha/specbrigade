@@ -49,13 +49,17 @@ function push(id, item) {
 }
 function foreman(args, cwd = project(), env = {}) {
   return new Promise((done) => {
-    const p = spawn(process.execPath, [SCRIPT, ...args], { cwd, env: { ...process.env, OMNIGENT_URL: url, FOREMAN_POLL_MS: '5', ...env } });
+    const p = spawn(process.execPath, [SCRIPT, ...args], { cwd, env: { ...process.env, OMNIGENT_URL: url, FOREMAN_POLL_MS: '5', FOREMAN_REQUEST_GRACE_MS: '60', ...env } });
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code) => done({ code, out, err }));
   });
 }
+const permission = (id, command) => ({
+  elicitation_id: id,
+  params: { message: 'Claude wants to call **Bash**', content_preview: `Bash(${JSON.stringify({ command, description: 'x' })})` },
+});
 const withBrief = (text) => { const p = project(); write(p, 'brief.md', text); return p; };
 
 describe('start', () => {
@@ -149,14 +153,83 @@ describe('wait', () => {
     assert.match((await foreman(['wait', 'b', '--minutes', '0.001'])).out, /^СОСТОЯНИЕ: ещё работает/);
   });
 
-  test('запрос разрешения у роли прерывает ожидание и даёт ссылку', async () => {
+  test('запрос разрешения, который висит дольше выдержки, прерывает ожидание и даёт ссылку на роль', async () => {
     add('b');
     add('implementer', 'running');
-    sessions.implementer.pending = [{ tool: 'Bash' }];
+    // Запрос роли виден и у бригадира.
+    sessions.b.pending = sessions.implementer.pending = [{ tool: 'Bash' }];
     children.b = ['implementer'];
     const r = await foreman(['wait', 'b']);
     assert.match(r.out, /^СОСТОЯНИЕ: ждёт человека/);
-    assert.ok(r.out.includes(`${url}/c/implementer`));
+    assert.ok(r.out.includes(`Запрос к человеку: ${url}/c/implementer`));
+  });
+
+  test('команда из запроса печатается целиком', async () => {
+    add('b');
+    add('implementer', 'running');
+    const command = `S=/tmp/x\n${'grep -n "с плана" docs/*.md\n'.repeat(40)}rm -f $S/*.done`;
+    sessions.implementer.pending = [permission('e1', command)];
+    children.b = ['implementer'];
+    const r = await foreman(['wait', 'b']);
+    assert.ok(r.out.includes('запрос разрешения: Bash: S=/tmp/x\ngrep'));
+    assert.ok(r.out.includes('rm -f $S/*.done'));
+  });
+
+  test('запрос, закрывшийся сам, ожидание не прерывает и остаётся в отчёте', async () => {
+    add('b', 'idle', [message('assistant', 'в работе')]);
+    add('implementer', 'running');
+    sessions.implementer.pending = [permission('e1', 'rm -f $S/*.done')];
+    children.b = ['implementer'];
+    setTimeout(() => { sessions.implementer.pending = []; }, 100);
+    setTimeout(() => { sessions.implementer.status = 'idle'; push('b', message('assistant', 'Готово.')); }, 200);
+    const r = await foreman(['wait', 'b'], project(), { FOREMAN_REQUEST_GRACE_MS: '5000' });
+    assert.match(r.out, /^СОСТОЯНИЕ: ответ готов/);
+    assert.match(r.out, /Запрос закрыт, пока шло ожидание:\nзапрос разрешения: Bash: rm -f \$S\/\*\.done/);
+    assert.match(r.out, /Готово\./);
+  });
+
+  test('время вышло, а выдержка запроса ещё идёт — «ещё работает» с текстом запроса', async () => {
+    add('b');
+    add('implementer', 'running');
+    sessions.implementer.pending = [permission('e1', 'ls')];
+    children.b = ['implementer'];
+    const r = await foreman(['wait', 'b', '--minutes', '0.001'], project(), { FOREMAN_REQUEST_GRACE_MS: '5000' });
+    assert.match(r.out, /^СОСТОЯНИЕ: ещё работает/);
+    assert.match(r.out, /Запрос к человеку: .*\nзапрос разрешения: Bash: ls/);
+  });
+
+  describe('--past-request', () => {
+    test('на известном запросе не выходит и ждёт ответа бригадира', async () => {
+      add('b', 'idle', [message('assistant', 'в работе')]);
+      add('implementer', 'running');
+      sessions.implementer.pending = [permission('e1', 'ls')];
+      children.b = ['implementer'];
+      setTimeout(() => { sessions.implementer.pending = []; }, 200);
+      setTimeout(() => { sessions.implementer.status = 'idle'; push('b', message('assistant', 'Готово.')); }, 300);
+      const r = await foreman(['wait', 'b', '--past-request']);
+      assert.match(r.out, /^СОСТОЯНИЕ: ответ готов/);
+      assert.match(r.out, /Готово\./);
+    });
+
+    test('новый запрос после известного — снова «ждёт человека»', async () => {
+      add('b');
+      add('implementer', 'running');
+      sessions.implementer.pending = [permission('e1', 'ls')];
+      children.b = ['implementer'];
+      setTimeout(() => { sessions.implementer.pending = [permission('e2', 'pwd')]; }, 200);
+      const r = await foreman(['wait', 'b', '--past-request']);
+      assert.match(r.out, /^СОСТОЯНИЕ: ждёт человека/);
+      assert.match(r.out, /запрос разрешения: Bash: pwd/);
+    });
+
+    test('известный запрос не закрыли за всё время — «ждёт человека»', async () => {
+      add('b');
+      add('implementer', 'running');
+      sessions.implementer.pending = [permission('e1', 'ls')];
+      children.b = ['implementer'];
+      const r = await foreman(['wait', 'b', '--past-request', '--minutes', '0.005']);
+      assert.match(r.out, /^СОСТОЯНИЕ: ждёт человека/);
+    });
   });
 
   test('упавшая роль — «сбой» с текстом ошибки бригадира', async () => {
